@@ -1076,7 +1076,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString('id-ID', { hour12: false })
   );
-  const [simulasi, setSimulasi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [checkingLokasi, setCheckingLokasi] = useState(false);
   const [cekLokasi, setCekLokasi] = useState<{
@@ -1084,7 +1083,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
     lng: number;
     jarak: number;
     dalamRadius: boolean;
-    sumber: 'gps' | 'simulasi';
   } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'info' | 'error';
@@ -1097,28 +1095,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
     }, 1000);
     return () => clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    if (simulasi) {
-      const simLat = db.sekolah.latitude + 0.0001;
-      const simLng = db.sekolah.longitude + 0.0001;
-      const jarak = haversineDistanceMeters(
-        simLat,
-        simLng,
-        db.sekolah.latitude,
-        db.sekolah.longitude
-      );
-      setCekLokasi({
-        lat: simLat,
-        lng: simLng,
-        jarak,
-        dalamRadius: jarak <= db.sekolah.radius_meter,
-        sumber: 'simulasi',
-      });
-    } else if (cekLokasi?.sumber === 'simulasi') {
-      setCekLokasi(null);
-    }
-  }, [simulasi, db.sekolah.latitude, db.sekolah.longitude, db.sekolah.radius_meter]);
 
   const today = todayIso();
   const absenHariIni = db.absensiGuru.find(
@@ -1138,29 +1114,10 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
       : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
 
   const handleCekLokasi = () => {
-    if (simulasi) {
-      const simLat = db.sekolah.latitude + 0.0001;
-      const simLng = db.sekolah.longitude + 0.0001;
-      const jarak = haversineDistanceMeters(
-        simLat,
-        simLng,
-        db.sekolah.latitude,
-        db.sekolah.longitude
-      );
-      setCekLokasi({
-        lat: simLat,
-        lng: simLng,
-        jarak,
-        dalamRadius: jarak <= db.sekolah.radius_meter,
-        sumber: 'simulasi',
-      });
-      return;
-    }
     if (!navigator.geolocation) {
       setFeedback({
         type: 'error',
-        message:
-          'Browser tidak mendukung Geolocation GPS. Aktifkan Mode Simulasi Lokasi dalam Radius untuk pengujian.',
+        message: 'Browser tidak mendukung Geolocation GPS.',
       });
       return;
     }
@@ -1178,7 +1135,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
           lng: pos.coords.longitude,
           jarak,
           dalamRadius: jarak <= db.sekolah.radius_meter,
-          sumber: 'gps',
         });
         setCheckingLokasi(false);
       },
@@ -1187,7 +1143,7 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
           type: 'error',
           message:
             err.code === err.PERMISSION_DENIED
-              ? 'Izin lokasi GPS ditolak. Izinkan akses lokasi atau aktifkan Mode Simulasi.'
+              ? 'Izin lokasi GPS ditolak. Izinkan akses lokasi pada browser/perangkat Anda.'
               : 'Gagal membaca koordinat GPS perangkat.',
         });
         setCheckingLokasi(false);
@@ -1203,44 +1159,10 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
       message: 'Mengambil lokasi GPS dan menghitung jarak Haversine...',
     });
 
-    if (simulasi) {
-      const simLat = db.sekolah.latitude + 0.0001;
-      const simLng = db.sekolah.longitude + 0.0001;
-      const jarak = haversineDistanceMeters(
-        simLat,
-        simLng,
-        db.sekolah.latitude,
-        db.sekolah.longitude
-      );
-      setCekLokasi({
-        lat: simLat,
-        lng: simLng,
-        jarak,
-        dalamRadius: jarak <= db.sekolah.radius_meter,
-        sumber: 'simulasi',
-      });
-      if (jarak > db.sekolah.radius_meter) {
-        setFeedback({
-          type: 'error',
-          message: `Di luar radius sekolah (${jarak} m > ${db.sekolah.radius_meter} m).`,
-        });
-        setLoading(false);
-        return;
-      }
-      const res = onRecordAttendance(aksi, simLat, simLng);
-      setFeedback({
-        type: res.ok ? 'success' : 'error',
-        message: res.message,
-      });
-      setLoading(false);
-      return;
-    }
-
     if (!navigator.geolocation) {
       setFeedback({
         type: 'error',
-        message:
-          'Browser tidak mendukung Geolocation GPS. Aktifkan Mode Simulasi Lokasi dalam Radius untuk pengujian desktop.',
+        message: 'Browser tidak mendukung Geolocation GPS.',
       });
       setLoading(false);
       return;
@@ -1259,7 +1181,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
           lng: pos.coords.longitude,
           jarak,
           dalamRadius: jarak <= db.sekolah.radius_meter,
-          sumber: 'gps',
         });
         if (jarak > db.sekolah.radius_meter) {
           setFeedback({
@@ -1287,8 +1208,8 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
           type: 'error',
           message:
             err.code === err.PERMISSION_DENIED
-              ? 'Izin lokasi GPS ditolak. Izinkan akses lokasi atau aktifkan Mode Simulasi Lokasi dalam Radius.'
-              : 'Gagal mengambil lokasi GPS perangkat. Coba lagi atau gunakan Mode Simulasi.',
+              ? 'Izin lokasi GPS ditolak. Izinkan akses lokasi pada browser/perangkat Anda.'
+              : 'Gagal mengambil lokasi GPS perangkat. Pastikan GPS aktif lalu coba lagi.',
         });
         setLoading(false);
       },
@@ -1488,8 +1409,8 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
                   />
                 </div>
                 <div className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
-                  Koordinat Anda ({cekLokasi.sumber === 'simulasi' ? 'Simulasi' : 'GPS'}):{' '}
-                  {cekLokasi.lat.toFixed(6)}, {cekLokasi.lng.toFixed(6)}
+                  Koordinat Anda (GPS): {cekLokasi.lat.toFixed(6)},{' '}
+                  {cekLokasi.lng.toFixed(6)}
                 </div>
               </div>
             ) : (
@@ -1498,22 +1419,6 @@ export const AbsenPage: React.FC<AbsenPageProps> = ({
                 untuk melihat posisi dan jarak Anda terhadap radius sekolah.
               </p>
             )}
-          </div>
-
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40">
-            <div className="text-xs text-amber-800 dark:text-amber-200">
-              <strong>Pengujian Desktop?</strong> Aktifkan simulasi koordinat
-              di dalam radius sekolah.
-            </div>
-            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-amber-900 dark:text-amber-100 shrink-0">
-              <input
-                type="checkbox"
-                checked={simulasi}
-                onChange={(e) => setSimulasi(e.target.checked)}
-                className="w-4 h-4 rounded border-amber-400 text-blue-600 focus:ring-blue-500"
-              />
-              <span>Mode Simulasi Lokasi dalam Radius</span>
-            </label>
           </div>
 
           {feedback && (

@@ -314,7 +314,6 @@
     adminEditGuruId: 0,
     jadwalEditId: 0,
     jadwalFilterHari: 'Semua',
-    simulasiGps: false,
     absenLiveCheck: null,
     siswaLapMode: 'harian',
     siswaLapDate: '',
@@ -1250,13 +1249,9 @@
                 </div>
                 <div class="text-[10px] font-mono mt-1 opacity-80">Posisi Anda: ${live.lat.toFixed(6)}, ${live.lng.toFixed(6)}</div>
               </div>
-            ` : '<p class="text-[11px] text-slate-400">Tekan tombol "Cek Jarak GPS" atau aktifkan Mode Simulasi untuk mengukur jarak.</p>'}
+            ` : '<p class="text-[11px] text-slate-400">Tekan tombol "Cek Jarak GPS" untuk mengukur jarak perangkat Anda.</p>'}
           </div>
 
-          <label class="flex items-center gap-2 text-xs font-semibold p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 cursor-pointer">
-            <input type="checkbox" ${state.simulasiGps ? 'checked' : ''} onchange="toggleSimulasiAbsenGas(this.checked)">
-            <span>Mode Simulasi Lokasi dalam Radius (Untuk pengujian Desktop)</span>
-          </label>
           ${!sudahMasuk ? `<button type="button" onclick="submitAbsenGps('masuk')" class="w-full py-3.5 rounded-xl bg-[#1E293B] dark:bg-blue-600 text-white font-semibold text-sm">Absen Masuk</button>`
           : !sudahPulang ? `<button type="button" onclick="submitAbsenGps('pulang')" class="w-full py-3.5 rounded-xl bg-[#1E293B] dark:bg-blue-600 text-white font-semibold text-sm">Absen Pulang</button>`
           : `<button type="button" disabled class="w-full py-3.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-500 font-semibold text-sm">Absen Hari Ini Sudah Lengkap</button>`}
@@ -1265,30 +1260,8 @@
     `;
   }
 
-  function toggleSimulasiAbsenGas(checked) {
-    state.simulasiGps = Boolean(checked);
-    const sk = state.db.sekolah;
-    if (state.simulasiGps) {
-      const lat = sk.latitude + 0.0001;
-      const lng = sk.longitude + 0.0001;
-      const jarak = haversineMeters(lat, lng, sk.latitude, sk.longitude);
-      state.absenLiveCheck = { lat, lng, jarak, valid: jarak <= sk.radius_meter };
-    } else {
-      state.absenLiveCheck = null;
-    }
-    render();
-  }
-
   function cekJarakAbsenGas() {
     const sk = state.db.sekolah;
-    if (state.simulasiGps) {
-      const lat = sk.latitude + 0.0001;
-      const lng = sk.longitude + 0.0001;
-      const jarak = haversineMeters(lat, lng, sk.latitude, sk.longitude);
-      state.absenLiveCheck = { lat, lng, jarak, valid: jarak <= sk.radius_meter };
-      render();
-      return;
-    }
     if (!navigator.geolocation) {
       showFlash('error', 'Browser tidak mendukung Geolocation GPS.');
       return;
@@ -1328,12 +1301,8 @@
       }
     };
 
-    if (state.simulasiGps) {
-      await kirim(sk.latitude + 0.0001, sk.longitude + 0.0001);
-      return;
-    }
     if (!navigator.geolocation) {
-      showFlash('error', 'Browser tidak mendukung GPS. Centang Mode Simulasi untuk pengujian.');
+      showFlash('error', 'Browser tidak mendukung Geolocation GPS.');
       return;
     }
     navigator.geolocation.getCurrentPosition(

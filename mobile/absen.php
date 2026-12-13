@@ -150,17 +150,6 @@ require_once __DIR__ . '/includes/header.php';
         </div>
       </div>
 
-      <!-- Mode Simulasi Untuk Pengujian Desktop -->
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40">
-        <div class="text-xs text-amber-800 dark:text-amber-200">
-          <strong>Pengujian Desktop?</strong> Aktifkan simulasi koordinat di dalam radius sekolah jika perangkat tidak memiliki GPS akurat.
-        </div>
-        <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-amber-900 dark:text-amber-100 shrink-0">
-          <input type="checkbox" id="toggle-simulasi" onchange="onToggleSimulasi()" class="w-4 h-4 rounded border-amber-400 text-blue-600 focus:ring-blue-500">
-          <span>Mode Simulasi Lokasi dalam Radius</span>
-        </label>
-      </div>
-
       <!-- Area Pesan Status GPS / Haversine -->
       <div id="gps-feedback" class="hidden mb-4 p-3.5 rounded-xl text-xs font-medium"></div>
 
@@ -287,28 +276,10 @@ require_once __DIR__ . '/includes/header.php';
     }
   }
 
-  function onToggleSimulasi() {
-    const simulasi = document.getElementById('toggle-simulasi').checked;
-    if (simulasi) {
-      const simLat = SCHOOL_LAT + 0.0001;
-      const simLng = SCHOOL_LNG + 0.0001;
-      const jarak = haversineMeter(simLat, simLng, SCHOOL_LAT, SCHOOL_LNG);
-      updateRadiusGauge(jarak);
-    }
-  }
-
   function cekJarakSekarang() {
-    const simulasi = document.getElementById('toggle-simulasi').checked;
-    if (simulasi) {
-      const simLat = SCHOOL_LAT + 0.0001;
-      const simLng = SCHOOL_LNG + 0.0001;
-      const jarak = haversineMeter(simLat, simLng, SCHOOL_LAT, SCHOOL_LNG);
-      updateRadiusGauge(jarak);
-      return;
-    }
     const liveText = document.getElementById('radius-live-text');
     if (!navigator.geolocation) {
-      if (liveText) liveText.textContent = 'Browser tidak mendukung GPS. Aktifkan Mode Simulasi untuk pengujian desktop.';
+      if (liveText) liveText.textContent = 'Browser tidak mendukung Geolocation GPS.';
       return;
     }
     if (liveText) liveText.textContent = 'Membaca koordinat GPS perangkat...';
@@ -318,7 +289,7 @@ require_once __DIR__ . '/includes/header.php';
         updateRadiusGauge(jarak);
       },
       () => {
-        if (liveText) liveText.textContent = 'Gagal mengakses GPS. Izinkan akses lokasi atau aktifkan Mode Simulasi.';
+        if (liveText) liveText.textContent = 'Gagal mengakses GPS. Pastikan izin lokasi diaktifkan pada browser/perangkat Anda.';
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -327,30 +298,13 @@ require_once __DIR__ . '/includes/header.php';
   function jalankanAbsen(aksi) {
     const btn = document.getElementById('btn-absen');
     const btnText = document.getElementById('btn-absen-text');
-    const simulasi = document.getElementById('toggle-simulasi').checked;
 
     if (btn) btn.disabled = true;
     if (btnText) btnText.textContent = 'Mengambil lokasi...';
     showFeedback('info', 'Mengambil lokasi GPS perangkat dan menghitung jarak Haversine...');
 
-    if (simulasi) {
-      // Koordinat simulasi ±15 meter dari titik sekolah
-      const simLat = SCHOOL_LAT + 0.0001;
-      const simLng = SCHOOL_LNG + 0.0001;
-      const jarak = haversineMeter(simLat, simLng, SCHOOL_LAT, SCHOOL_LNG);
-      updateRadiusGauge(jarak);
-      if (jarak > RADIUS_MAX) {
-        showFeedback('error', `Simulasi di luar radius (${jarak.toFixed(1)} m > ${RADIUS_MAX} m).`);
-        if (btn) btn.disabled = false;
-        if (btnText) btnText.textContent = aksi === 'masuk' ? 'Absen Masuk' : 'Absen Pulang';
-        return;
-      }
-      kirimAbsenKeServer(aksi, simLat, simLng);
-      return;
-    }
-
     if (!navigator.geolocation) {
-      showFeedback('error', 'Browser Anda tidak mendukung Geolocation GPS. Gunakan Mode Simulasi untuk pengujian desktop.');
+      showFeedback('error', 'Browser Anda tidak mendukung Geolocation GPS.');
       if (btn) btn.disabled = false;
       if (btnText) btnText.textContent = aksi === 'masuk' ? 'Absen Masuk' : 'Absen Pulang';
       return;
@@ -379,7 +333,7 @@ require_once __DIR__ . '/includes/header.php';
       (error) => {
         let msg = 'Gagal mengambil lokasi GPS.';
         if (error.code === error.PERMISSION_DENIED) {
-          msg = 'Izin lokasi GPS ditolak browser. Izinkan akses lokasi atau aktifkan Mode Simulasi untuk pengujian.';
+          msg = 'Izin lokasi GPS ditolak browser. Izinkan akses lokasi pada perangkat Anda.';
         } else if (error.code === error.TIMEOUT) {
           msg = 'Waktu pengambilan GPS habis. Pastikan sinyal GPS aktif atau coba lagi.';
         }
