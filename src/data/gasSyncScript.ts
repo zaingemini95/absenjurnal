@@ -28,6 +28,7 @@ const SYNC_SHEETS = {
   ABSENSI_SISWA: 'absensi_siswa',
   PENILAIAN: 'penilaian_siswa',
   KATEGORI_NILAI: 'kategori_penilaian',
+  ACTIVE_SESSIONS: 'active_sessions',
 };
 
 const SYNC_HEADERS = {
@@ -57,6 +58,7 @@ const SYNC_HEADERS = {
     'jenis_penilaian', 'judul_penilaian', 'tanggal', 'nilai_angka', 'predikat_sikap', 'catatan',
   ],
   kategori_penilaian: ['kode', 'nama', 'persentase', 'keterangan'],
+  active_sessions: ['user_id', 'session_token', 'device_info', 'login_at', 'last_seen_at'],
 };
 
 const TEXT_COLUMNS_BY_SHEET = {
@@ -552,6 +554,92 @@ function importAppDatabase(ss, db) {
   );
 }
 
+function upsertActiveSession(ss, userId, token, deviceInfo) {
+  const uid = Number(userId);
+  const tok = String(token || '').trim();
+  if (!uid || !tok) {
+    throw new Error('Parameter userId atau token sesi tidak valid.');
+  }
+  const nowIso = new Date().toISOString();
+  const existing = readSheetObjects(ss, SYNC_SHEETS.ACTIVE_SESSIONS)
+    .filter((row) => Number(row.user_id) !== uid);
+  existing.push({
+    user_id: uid,
+    session_token: tok,
+    device_info: String(deviceInfo || ''),
+    login_at: nowIso,
+    last_seen_at: nowIso,
+  });
+  writeSheetMatrix(
+    ss,
+    SYNC_SHEETS.ACTIVE_SESSIONS,
+    existing.map((r) => [
+      Number(r.user_id),
+      String(r.session_token || ''),
+      String(r.device_info || ''),
+      String(r.login_at || nowIso),
+      String(r.last_seen_at || nowIso),
+    ])
+  );
+  return {
+    ok: true,
+    action: 'claim_session',
+    userId: uid,
+    sessionToken: tok,
+    syncedAt: nowIso,
+  };
+}
+
+function verifyActiveSession(ss, userId, token) {
+  const uid = Number(userId);
+  const tok = String(token || '').trim();
+  const nowIso = new Date().toISOString();
+  if (!uid || !tok) {
+    return { ok: true, action: 'check_session', valid: true, reason: 'none', syncedAt: nowIso };
+  }
+  const rows = readSheetObjects(ss, SYNC_SHEETS.ACTIVE_SESSIONS);
+  const found = rows.find((r) => Number(r.user_id) === uid);
+  if (!found || !String(found.session_token || '').trim()) {
+    return { ok: true, action: 'check_session', valid: true, reason: 'none', syncedAt: nowIso };
+  }
+  if (String(found.session_token).trim() !== tok) {
+    return {
+      ok: true,
+      action: 'check_session',
+      valid: false,
+      reason: 'duplicate_login',
+      activeDevice: String(found.device_info || ''),
+      loginAt: String(found.login_at || ''),
+      syncedAt: nowIso,
+    };
+  }
+  return { ok: true, action: 'check_session', valid: true, syncedAt: nowIso };
+}
+
+function removeActiveSession(ss, userId, token) {
+  const uid = Number(userId);
+  const tok = String(token || '').trim();
+  const nowIso = new Date().toISOString();
+  const rows = readSheetObjects(ss, SYNC_SHEETS.ACTIVE_SESSIONS);
+  const remaining = rows.filter((r) => {
+    if (Number(r.user_id) !== uid) return true;
+    if (tok && String(r.session_token || '').trim() !== tok) return true;
+    return false;
+  });
+  writeSheetMatrix(
+    ss,
+    SYNC_SHEETS.ACTIVE_SESSIONS,
+    remaining.map((r) => [
+      Number(r.user_id),
+      String(r.session_token || ''),
+      String(r.device_info || ''),
+      String(r.login_at || nowIso),
+      String(r.last_seen_at || nowIso),
+    ])
+  );
+  return { ok: true, action: 'release_session', syncedAt: nowIso };
+}
+
 function doGet(e) {
   try {
     const params = (e && e.parameter) ? e.parameter : {};
@@ -561,6 +649,10 @@ function doGet(e) {
 
     const ss = ensureSheetsReady();
     const action = String(params.action || 'pull').toLowerCase();
+
+    if (action === 'check_session') {
+      return jsonResponse(verifyActiveSession(ss, params.userId, params.token));
+    }
 
     if (action === 'ping') {
       const data = exportAppDatabase(ss);
@@ -613,6 +705,14 @@ function doPost(e) {
 
     const ss = ensureSheetsReady();
     const action = String(payload.action || 'push').toLowerCase();
+
+    if (action === 'claim_session') {
+      return jsonResponse(upsertActiveSession(ss, payload.userId, payload.token, payload.deviceInfo));
+    }
+
+    if (action === 'release_session') {
+      return jsonResponse(removeActiveSession(ss, payload.userId, payload.token));
+    }
 
     if (action === 'pull') {
       const data = exportAppDatabase(ss);

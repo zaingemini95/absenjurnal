@@ -22,6 +22,8 @@ interface LoginViewProps {
   darkMode: boolean;
   sheetsConfig: GoogleSheetsConfig;
   sheetsBusy: boolean;
+  sessionNotice?: string | null;
+  onDismissSessionNotice?: () => void;
   onToggleDarkMode: () => void;
   onOpenThemeModal: () => void;
   onConnectAndPullSheets: (
@@ -43,6 +45,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   darkMode,
   sheetsConfig,
   sheetsBusy,
+  sessionNotice,
+  onDismissSessionNotice,
   onToggleDarkMode,
   onOpenThemeModal,
   onConnectAndPullSheets,
@@ -198,6 +202,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
               Gunakan No. HP atau NIP yang terdaftar di sistem sekolah.
             </p>
           </div>
+
+          {sessionNotice && (
+            <div className="mb-5 p-4 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-sm flex items-start justify-between gap-3">
+              <span>{sessionNotice}</span>
+              {onDismissSessionNotice && (
+                <button
+                  type="button"
+                  onClick={onDismissSessionNotice}
+                  className="text-xs font-semibold opacity-75 hover:opacity-100 shrink-0"
+                >
+                  Tutup
+                </button>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="mb-5 p-4 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">

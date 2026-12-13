@@ -23,10 +23,15 @@ import {
   isThemeId,
 } from './data/themes';
 import {
+  checkUserSessionOnSheets,
+  claimUserSessionOnSheets,
   clearGoogleSheetsConfig,
+  generateSessionToken,
+  getDeviceSessionLabel,
   loadGoogleSheetsConfig,
   pullDatabaseFromGoogleSheets,
   pushDatabaseToGoogleSheets,
+  releaseUserSessionOnSheets,
   saveGoogleSheetsConfig,
   testGoogleSheetsConnection,
   validateWebAppUrl,
@@ -61,6 +66,57 @@ import { ThemePickerModal } from './components/ThemePickerModal';
 const STORAGE_KEY_DB = 'absensi_jurnal_db_v2';
 const STORAGE_KEY_USER = 'absensi_jurnal_user_id_v1';
 const STORAGE_KEY_THEME = 'color_theme';
+const STORAGE_KEY_ACTIVE_SESSIONS = 'absensi_jurnal_active_sessions_v1';
+const SESSION_KEY_TAB_ID = 'absensi_jurnal_tab_id_v1';
+const SESSION_KEY_TOKEN = 'absensi_jurnal_session_token_v1';
+const SESSION_KEY_KICKED = 'absensi_jurnal_kicked_v1';
+const SESSION_BROADCAST_CHANNEL = 'absensi_jurnal_session_channel_v1';
+
+interface LocalActiveSessionEntry {
+  token: string;
+  tabId: string;
+  loginAt: string;
+}
+
+function getOrCreateTabId(): string {
+  try {
+    const existing = sessionStorage.getItem(SESSION_KEY_TAB_ID);
+    if (existing) return existing;
+    const created = `tab_${generateSessionToken()}`;
+    sessionStorage.setItem(SESSION_KEY_TAB_ID, created);
+    return created;
+  } catch {
+    return `tab_${generateSessionToken()}`;
+  }
+}
+
+function readActiveSessionsMap(): Record<string, LocalActiveSessionEntry> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ACTIVE_SESSIONS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, LocalActiveSessionEntry>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeActiveSessionEntry(
+  userId: number,
+  entry: LocalActiveSessionEntry | null
+): void {
+  try {
+    const map = readActiveSessionsMap();
+    if (entry) {
+      map[String(userId)] = entry;
+    } else {
+      delete map[String(userId)];
+    }
+    localStorage.setItem(STORAGE_KEY_ACTIVE_SESSIONS, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export default function App() {
   const [db, setDb] = useState<AppDatabase>(() => {
@@ -110,6 +166,9 @@ export default function App() {
 
   const [currentUserId, setCurrentUserId] = useState<number | null>(() => {
     try {
+      if (sessionStorage.getItem(SESSION_KEY_KICKED) === '1') {
+        return null;
+      }
       const saved = localStorage.getItem(STORAGE_KEY_USER);
       return saved ? Number(saved) : null;
     } catch {
@@ -145,11 +204,16 @@ export default function App() {
     loadGoogleSheetsConfig()
   );
   const [sheetsBusy, setSheetsBusy] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const isFirstDbEffectRef = useRef(true);
   const skipNextAutoPushRef = useRef(false);
   const didInitialPullRef = useRef(false);
   const initialPullPromiseRef = useRef<Promise<AppDatabase | null> | null>(null);
+  const tabIdRef = useRef<string>(getOrCreateTabId());
+  const sessionTokenRef = useRef<string | null>(null);
+  const claimInFlightRef = useRef<Promise<void> | null>(null);
+  const skipNextLocalStorageClearRef = useRef(false);
 
   const updateSheetsConfig = useCallback(
     (updater: (prev: GoogleSheetsConfig) => GoogleSheetsConfig) => {
@@ -190,6 +254,8 @@ export default function App() {
     try {
       if (currentUserId !== null) {
         localStorage.setItem(STORAGE_KEY_USER, String(currentUserId));
+      } else if (skipNextLocalStorageClearRef.current) {
+        skipNextLocalStorageClearRef.current = false;
       } else {
         localStorage.removeItem(STORAGE_KEY_USER);
       }
@@ -197,6 +263,185 @@ export default function App() {
       // ignore
     }
   }, [currentUserId]);
+
+  const forceAutoLogout = useCallback((reason: string) => {
+    sessionTokenRef.current = null;
+    skipNextLocalStorageClearRef.current = true;
+    try {
+      sessionStorage.setItem(SESSION_KEY_KICKED, '1');
+      sessionStorage.removeItem(SESSION_KEY_TOKEN);
+    } catch {
+      // ignore
+    }
+    setCurrentUserId(null);
+    setRoute('home');
+    setFlash(null);
+    setSessionNotice(reason);
+  }, []);
+
+  // Inisialisasi & pantau sesi tunggal antar tab browser
+  useEffect(() => {
+    if (currentUserId === null) {
+      sessionTokenRef.current = null;
+      return;
+    }
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel(SESSION_BROADCAST_CHANNEL);
+      }
+    } catch {
+      channel = null;
+    }
+
+    if (!sessionTokenRef.current) {
+      let storedTabToken: string | null = null;
+      try {
+        storedTabToken = sessionStorage.getItem(SESSION_KEY_TOKEN);
+      } catch {
+        storedTabToken = null;
+      }
+
+      if (storedTabToken) {
+        sessionTokenRef.current = storedTabToken;
+      } else {
+        const existingMap = readActiveSessionsMap();
+        const adoptedToken =
+          existingMap[String(currentUserId)]?.token || generateSessionToken();
+        sessionTokenRef.current = adoptedToken;
+        try {
+          sessionStorage.setItem(SESSION_KEY_TOKEN, adoptedToken);
+        } catch {
+          // ignore
+        }
+        const entry: LocalActiveSessionEntry = {
+          token: adoptedToken,
+          tabId: tabIdRef.current,
+          loginAt: new Date().toISOString(),
+        };
+        writeActiveSessionEntry(currentUserId, entry);
+        channel?.postMessage({
+          type: 'CLAIM_SESSION',
+          userId: currentUserId,
+          token: adoptedToken,
+          tabId: tabIdRef.current,
+        });
+      }
+    }
+
+    const handleIncomingMessage = (msg: {
+      type?: string;
+      userId?: number;
+      token?: string;
+      tabId?: string;
+    }) => {
+      if (!msg || msg.userId !== currentUserId) return;
+      if (msg.type === 'CLAIM_SESSION') {
+        if (
+          msg.tabId !== tabIdRef.current ||
+          (msg.token && sessionTokenRef.current && msg.token !== sessionTokenRef.current)
+        ) {
+          forceAutoLogout(
+            'Anda telah logout otomatis karena akun yang sama dibuka di tab atau browser lain.'
+          );
+        }
+      } else if (msg.type === 'MANUAL_LOGOUT' && msg.tabId !== tabIdRef.current) {
+        forceAutoLogout('Sesi Anda telah keluar karena akun ini melakukan logout.');
+      }
+    };
+
+    if (channel) {
+      channel.onmessage = (event) => {
+        handleIncomingMessage(event.data || {});
+      };
+    }
+
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY_ACTIVE_SESSIONS) return;
+      const map = readActiveSessionsMap();
+      const entry = map[String(currentUserId)];
+      if (!entry) return;
+      if (
+        entry.tabId !== tabIdRef.current ||
+        (sessionTokenRef.current && entry.token !== sessionTokenRef.current)
+      ) {
+        forceAutoLogout(
+          'Anda telah logout otomatis karena akun yang sama digunakan di tab atau browser lain.'
+        );
+      }
+    };
+
+    window.addEventListener('storage', handleStorageEvent);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageEvent);
+      channel?.close();
+    };
+  }, [currentUserId, forceAutoLogout]);
+
+  // Pantau sesi aktif lintas perangkat melalui Google Sheets
+  useEffect(() => {
+    const targetUrl = sheetsConfig.webAppUrl.trim();
+    if (currentUserId === null || !targetUrl) return;
+
+    let cancelled = false;
+    let checking = false;
+
+    const verifyRemoteSession = async () => {
+      if (cancelled || checking) return;
+      if (claimInFlightRef.current) {
+        await claimInFlightRef.current;
+      }
+      const token = sessionTokenRef.current;
+      if (cancelled || !token) return;
+
+      checking = true;
+      try {
+        const res = await checkUserSessionOnSheets(
+          targetUrl,
+          sheetsConfig.syncKey,
+          currentUserId,
+          token
+        );
+        if (!cancelled && res.supported && !res.valid) {
+          const devNote = res.activeDevice ? ` (${res.activeDevice})` : '';
+          forceAutoLogout(
+            `Anda telah logout otomatis karena akun yang sama login di perangkat lain${devNote}.`
+          );
+        }
+      } finally {
+        checking = false;
+      }
+    };
+
+    void verifyRemoteSession();
+
+    const intervalId = window.setInterval(() => {
+      void verifyRemoteSession();
+    }, 12000);
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyRemoteSession();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [
+    currentUserId,
+    sheetsConfig.webAppUrl,
+    sheetsConfig.syncKey,
+    forceAutoLogout,
+  ]);
 
   // Auto-Pull dari Google Sheets saat aplikasi pertama kali dibuka
   useEffect(() => {
@@ -371,6 +616,57 @@ export default function App() {
     if (!found.status_aktif) {
       return 'Akun Anda berstatus non-aktif. Hubungi Administrator sekolah.';
     }
+    const nextToken = generateSessionToken();
+    sessionTokenRef.current = nextToken;
+    skipNextLocalStorageClearRef.current = false;
+    setSessionNotice(null);
+
+    try {
+      sessionStorage.removeItem(SESSION_KEY_KICKED);
+      sessionStorage.setItem(SESSION_KEY_TOKEN, nextToken);
+    } catch {
+      // ignore
+    }
+
+    writeActiveSessionEntry(found.id, {
+      token: nextToken,
+      tabId: tabIdRef.current,
+      loginAt: new Date().toISOString(),
+    });
+
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel(SESSION_BROADCAST_CHANNEL);
+        ch.postMessage({
+          type: 'CLAIM_SESSION',
+          userId: found.id,
+          token: nextToken,
+          tabId: tabIdRef.current,
+        });
+        ch.close();
+      }
+    } catch {
+      // ignore
+    }
+
+    const targetUrl = sheetsConfig.webAppUrl.trim();
+    if (targetUrl) {
+      const claimPromise = claimUserSessionOnSheets(
+        targetUrl,
+        sheetsConfig.syncKey,
+        found.id,
+        nextToken,
+        getDeviceSessionLabel()
+      )
+        .then(() => undefined)
+        .finally(() => {
+          if (claimInFlightRef.current === claimPromise) {
+            claimInFlightRef.current = null;
+          }
+        });
+      claimInFlightRef.current = claimPromise;
+    }
+
     setCurrentUserId(found.id);
     setRoute('home');
     setFlash({
@@ -381,6 +677,45 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    const uid = currentUserId;
+    const tok = sessionTokenRef.current;
+    sessionTokenRef.current = null;
+    skipNextLocalStorageClearRef.current = false;
+
+    try {
+      sessionStorage.removeItem(SESSION_KEY_TOKEN);
+      sessionStorage.removeItem(SESSION_KEY_KICKED);
+    } catch {
+      // ignore
+    }
+
+    if (uid !== null) {
+      writeActiveSessionEntry(uid, null);
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel(SESSION_BROADCAST_CHANNEL);
+          ch.postMessage({
+            type: 'MANUAL_LOGOUT',
+            userId: uid,
+            tabId: tabIdRef.current,
+          });
+          ch.close();
+        }
+      } catch {
+        // ignore
+      }
+      const targetUrl = sheetsConfig.webAppUrl.trim();
+      if (targetUrl && tok) {
+        void releaseUserSessionOnSheets(
+          targetUrl,
+          sheetsConfig.syncKey,
+          uid,
+          tok
+        );
+      }
+    }
+
+    setSessionNotice(null);
     setCurrentUserId(null);
     setRoute('home');
     setFlash(null);
@@ -625,6 +960,8 @@ export default function App() {
           darkMode={darkMode}
           sheetsConfig={sheetsConfig}
           sheetsBusy={sheetsBusy}
+          sessionNotice={sessionNotice}
+          onDismissSessionNotice={() => setSessionNotice(null)}
           onToggleDarkMode={toggleDarkMode}
           onOpenThemeModal={() => setThemeModalOpen(true)}
           onConnectAndPullSheets={handleConnectAndPullSheets}

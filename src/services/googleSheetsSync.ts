@@ -22,7 +22,7 @@ const SHEETS_CONFIG_KEY = 'absensi_jurnal_gsheets_config_v1';
 
 export const DEFAULT_SHEETS_WEB_APP_URL = (
   import.meta.env.VITE_GOOGLE_SHEETS_WEB_APP_URL ||
-  'https://script.google.com/macros/s/AKfycbwYK-jFnZ53oUOmP-SZ_3oGEMBAS-wuAGOw_spCeJ_rJQ0E3Lw289K5KR8O_lZTTEQP/exec'
+  'https://script.google.com/macros/s/AKfycbz4sHX5gne6refmu5ZbIx21COxegu8GlX58nLpo2M9AFoeS9T_0TKa47JgG7VFk64Z5/exec'
 ).trim();
 
 export const DEFAULT_SHEETS_CONFIG: GoogleSheetsConfig = {
@@ -708,4 +708,153 @@ export async function verifySyncConfirmPassword(input: string): Promise<boolean>
   }
   return (h >>> 0).toString(16).padStart(8, '0') === '5f96ebc8';
 }
+
+export function generateSessionToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `sess_${crypto.randomUUID()}`;
+  }
+  return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+}
+
+export function getDeviceSessionLabel(): string {
+  if (typeof navigator === 'undefined') return 'Browser';
+  const ua = navigator.userAgent || '';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Chrome\//.test(ua)
+    ? 'Chrome'
+    : /Firefox\//.test(ua)
+    ? 'Firefox'
+    : /Safari\//.test(ua)
+    ? 'Safari'
+    : 'Browser';
+  const os = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPad|iPod/i.test(ua)
+    ? 'iOS'
+    : /Windows/i.test(ua)
+    ? 'Windows'
+    : /Mac OS X/i.test(ua)
+    ? 'macOS'
+    : /Linux/i.test(ua)
+    ? 'Linux'
+    : 'Perangkat';
+  return `${browser} (${os})`;
+}
+
+export async function claimUserSessionOnSheets(
+  webAppUrl: string,
+  syncKey: string,
+  userId: number,
+  token: string,
+  deviceInfo: string
+): Promise<{ supported: boolean }> {
+  const err = validateWebAppUrl(webAppUrl);
+  if (err) return { supported: false };
+
+  try {
+    const resp = await fetch(webAppUrl.trim(), {
+      method: 'POST',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'claim_session',
+        key: syncKey.trim(),
+        userId,
+        token,
+        deviceInfo,
+      }),
+    });
+    if (!resp.ok) return { supported: false };
+    const text = await resp.text();
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (parsed.ok === true && parsed.action === 'claim_session') {
+      return { supported: true };
+    }
+    return { supported: false };
+  } catch {
+    return { supported: false };
+  }
+}
+
+export interface RemoteSessionCheckResult {
+  supported: boolean;
+  valid: boolean;
+  activeDevice?: string;
+  loginAt?: string;
+}
+
+export async function checkUserSessionOnSheets(
+  webAppUrl: string,
+  syncKey: string,
+  userId: number,
+  token: string
+): Promise<RemoteSessionCheckResult> {
+  const err = validateWebAppUrl(webAppUrl);
+  if (err) return { supported: false, valid: true };
+
+  try {
+    const endpoint = new URL(webAppUrl.trim());
+    endpoint.searchParams.set('action', 'check_session');
+    endpoint.searchParams.set('userId', String(userId));
+    endpoint.searchParams.set('token', token);
+    if (syncKey.trim()) {
+      endpoint.searchParams.set('key', syncKey.trim());
+    }
+    endpoint.searchParams.set('_t', String(Date.now()));
+
+    const resp = await fetch(endpoint.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    if (!resp.ok) return { supported: false, valid: true };
+    const text = await resp.text();
+    if (text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
+      return { supported: false, valid: true };
+    }
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (parsed.ok !== true || parsed.action !== 'check_session') {
+      return { supported: false, valid: true };
+    }
+    return {
+      supported: true,
+      valid: parsed.valid !== false,
+      activeDevice: String(parsed.activeDevice || ''),
+      loginAt: String(parsed.loginAt || ''),
+    };
+  } catch {
+    return { supported: false, valid: true };
+  }
+}
+
+export async function releaseUserSessionOnSheets(
+  webAppUrl: string,
+  syncKey: string,
+  userId: number,
+  token: string
+): Promise<void> {
+  const err = validateWebAppUrl(webAppUrl);
+  if (err || !token) return;
+
+  try {
+    await fetch(webAppUrl.trim(), {
+      method: 'POST',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'release_session',
+        key: syncKey.trim(),
+        userId,
+        token,
+      }),
+    });
+  } catch {
+    // Abaikan kesalahan saat logout
+  }
+}
+
 
