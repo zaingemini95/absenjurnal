@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  KeyRound,
   Lock,
   MapPin,
   Moon,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import { GoogleSheetsConfig, SchoolSettings } from '../types/app';
 import { formatIndonesianDate } from '../data/seedData';
-import { verifySyncConfirmPassword } from '../services/googleSheetsSync';
 
 interface LoginViewProps {
   sekolah: SchoolSettings;
@@ -57,13 +55,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  // Syncron Database state (dilindungi password konfirmasi)
-  const [syncStage, setSyncStage] = useState<'closed' | 'password' | 'unlocked'>(
-    'closed'
-  );
-  const [syncPassInput, setSyncPassInput] = useState('');
-  const [showSyncPass, setShowSyncPass] = useState(false);
-  const [syncPassError, setSyncPassError] = useState<string | null>(null);
+  // Syncron Database state
+  const [syncOpen, setSyncOpen] = useState(false);
   const [sheetsUrl, setSheetsUrl] = useState(sheetsConfig.webAppUrl);
   const [sheetsKey, setSheetsKey] = useState(sheetsConfig.syncKey);
   const [syncFeedback, setSyncFeedback] = useState<{
@@ -96,23 +89,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   const handleCloseSync = () => {
-    setSyncStage('closed');
-    setSyncPassInput('');
-    setSyncPassError(null);
+    setSyncOpen(false);
     setSyncFeedback(null);
-  };
-
-  const handleVerifySyncPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSyncPassError(null);
-    const ok = await verifySyncConfirmPassword(syncPassInput.trim());
-    if (!ok) {
-      setSyncPassError('Password konfirmasi salah. Akses Syncron Database ditolak.');
-      return;
-    }
-    setSyncPassInput('');
-    setSyncFeedback(null);
-    setSyncStage('unlocked');
   };
 
   const handlePullSync = async (e: React.FormEvent) => {
@@ -304,7 +282,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           {/* Syncron Database (hanya tampil jika database belum tersinkron) */}
           {!isDatabaseSynced && (
             <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-700">
-              {syncStage === 'closed' && (
+              {!syncOpen ? (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                     <Database className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -313,78 +291,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setSyncPassError(null);
-                      setSyncPassInput('');
-                      setSyncStage('password');
+                      setSyncFeedback(null);
+                      setSyncOpen(true);
                     }}
                     className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
-                    <Lock className="w-3.5 h-3.5" />
+                    <Database className="w-3.5 h-3.5" />
                     <span>Syncron Database</span>
                   </button>
                 </div>
-              )}
-
-              {syncStage === 'password' && (
-                <form
-                  onSubmit={handleVerifySyncPassword}
-                  className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-white">
-                      <KeyRound className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Konfirmasi Password Syncron Database</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCloseSync}
-                      className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
-                    >
-                      Batal
-                    </button>
-                  </div>
-
-                  {syncPassError && (
-                    <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-                      {syncPassError}
-                    </div>
-                  )}
-
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        type={showSyncPass ? 'text' : 'password'}
-                        required
-                        autoFocus
-                        value={syncPassInput}
-                        onChange={(e) => setSyncPassInput(e.target.value)}
-                        placeholder="Masukkan password konfirmasi"
-                        className="w-full px-3.5 py-2 pr-10 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowSyncPass((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                        aria-label="Tampilkan password konfirmasi"
-                      >
-                        {showSyncPass ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-[#1E293B] hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
-                    >
-                      Buka Syncron
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {syncStage === 'unlocked' && (
+              ) : (
                 <div className="p-4 rounded-2xl border border-sky-200 dark:border-sky-800/60 bg-sky-50/50 dark:bg-slate-900/40 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -404,7 +320,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       onClick={handleCloseSync}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                     >
-                      Kunci &amp; Tutup
+                      Tutup
                     </button>
                   </div>
 
