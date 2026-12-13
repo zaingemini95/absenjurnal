@@ -3,24 +3,15 @@ import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
   Calendar,
-  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Cloud,
-  Copy,
   Database,
   Download,
-  ExternalLink,
-  Eye,
-  EyeOff,
   FileSpreadsheet,
   HardDriveDownload,
-  KeyRound,
   Lock,
   MapPin,
-  RefreshCw,
-  Unlink,
   Upload,
 } from 'lucide-react';
 import {
@@ -29,7 +20,6 @@ import {
   AttendanceStatus,
   DayName,
   Gender,
-  GoogleSheetsConfig,
   SchoolSettings,
   Student,
   UserAccount,
@@ -41,8 +31,6 @@ import {
   formatIndonesianDate,
   todayIso,
 } from '../data/seedData';
-import { GAS_SHEETS_SYNC_SCRIPT } from '../data/gasSyncScript';
-import { verifySyncConfirmPassword } from '../services/googleSheetsSync';
 
 export interface ImportedStudentRow {
   nis: string;
@@ -104,18 +92,6 @@ interface AdminMasterPageProps {
     }>
   ) => void;
   onRestoreBackup: (backupDb: AppDatabase) => void;
-  sheetsConfig: GoogleSheetsConfig;
-  sheetsBusy: boolean;
-  onSaveSheetsConfig: (
-    cfg: Pick<
-      GoogleSheetsConfig,
-      'webAppUrl' | 'syncKey' | 'autoSyncOnChange' | 'autoPullOnOpen'
-    >
-  ) => void;
-  onTestSheetsConnection: (url: string, key: string) => Promise<void>;
-  onPullFromSheets: (url?: string, key?: string) => Promise<void>;
-  onPushToSheets: (url?: string, key?: string) => Promise<void>;
-  onDisconnectSheets: () => void;
 }
 
 function pickColumn(
@@ -157,13 +133,6 @@ export const AdminMasterPage: React.FC<AdminMasterPageProps> = ({
   onSaveHariKerjaGuru,
   onSaveWeeklyAttendance,
   onRestoreBackup,
-  sheetsConfig,
-  sheetsBusy,
-  onSaveSheetsConfig,
-  onTestSheetsConnection,
-  onPullFromSheets,
-  onPushToSheets,
-  onDisconnectSheets,
 }) => {
   // Guard RBAC
   if (user.role !== 'admin') {
@@ -322,94 +291,6 @@ export const AdminMasterPage: React.FC<AdminMasterPageProps> = ({
   const [restoreFileName, setRestoreFileName] = useState('');
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const backupFileRef = useRef<HTMLInputElement | null>(null);
-
-  // State Sinkronisasi Google Sheets (GAS Web App URL) - di dalam Backup Data & terkunci password
-  const [gsUnlocked, setGsUnlocked] = useState(false);
-  const [gsPassInput, setGsPassInput] = useState('');
-  const [showGsPass, setShowGsPass] = useState(false);
-  const [gsPassError, setGsPassError] = useState<string | null>(null);
-  const [gsUrl, setGsUrl] = useState(sheetsConfig.webAppUrl);
-  const [gsKey, setGsKey] = useState(sheetsConfig.syncKey);
-  const [gsAutoPull, setGsAutoPull] = useState(sheetsConfig.autoPullOnOpen);
-  const [gsAutoPush, setGsAutoPush] = useState(sheetsConfig.autoSyncOnChange);
-  const [copiedGasCode, setCopiedGasCode] = useState(false);
-
-  useEffect(() => {
-    setGsUrl(sheetsConfig.webAppUrl);
-    setGsKey(sheetsConfig.syncKey);
-    setGsAutoPull(sheetsConfig.autoPullOnOpen);
-    setGsAutoPush(sheetsConfig.autoSyncOnChange);
-  }, [
-    sheetsConfig.webAppUrl,
-    sheetsConfig.syncKey,
-    sheetsConfig.autoPullOnOpen,
-    sheetsConfig.autoSyncOnChange,
-  ]);
-
-  useEffect(() => {
-    if (activeTab !== 'backup') {
-      setGsUnlocked(false);
-      setGsPassInput('');
-      setGsPassError(null);
-      setShowGsPass(false);
-    }
-  }, [activeTab]);
-
-  const handleUnlockGoogleSheets = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGsPassError(null);
-    const ok = await verifySyncConfirmPassword(gsPassInput.trim());
-    if (!ok) {
-      setGsPassError(
-        'Password konfirmasi salah. Akses Google Sheets Sync ditolak.'
-      );
-      return;
-    }
-    setGsPassInput('');
-    setShowGsPass(false);
-    setGsUnlocked(true);
-  };
-
-  const handleLockGoogleSheets = () => {
-    setGsUnlocked(false);
-    setGsPassInput('');
-    setGsPassError(null);
-    setShowGsPass(false);
-  };
-
-  const handleCopyGasScript = async () => {
-    try {
-      await navigator.clipboard.writeText(GAS_SHEETS_SYNC_SCRIPT);
-      setCopiedGasCode(true);
-      window.setTimeout(() => setCopiedGasCode(false), 2500);
-    } catch {
-      // Fallback jika clipboard API dibatasi iframe
-      const textarea = document.createElement('textarea');
-      textarea.value = GAS_SHEETS_SYNC_SCRIPT;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      setCopiedGasCode(true);
-      window.setTimeout(() => setCopiedGasCode(false), 2500);
-    }
-  };
-
-  const handleDownloadGasScript = () => {
-    const blob = new Blob([GAS_SHEETS_SYNC_SCRIPT], {
-      type: 'text/plain;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'SheetsSyncEndpoint.gs';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
 
   const ambilLokasi = () => {
     if (!navigator.geolocation) {
@@ -2285,358 +2166,6 @@ export const AdminMasterPage: React.FC<AdminMasterPageProps> = ({
                 Pulihkan Data dari Backup JSON
               </button>
             </form>
-
-            {/* GOOGLE SHEETS SYNC (TERKUNCI PASSWORD KONFIRMASI DI DALAM MENU BACKUP DATA) */}
-            {!gsUnlocked ? (
-              <form
-                onSubmit={handleUnlockGoogleSheets}
-                className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-sky-200 dark:border-sky-800/50 p-5 md:p-6 space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300 inline-flex items-center gap-1">
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>Google Sheets Sync &bull; Dilindungi Password</span>
-                    </span>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white mt-2 flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Akses Google Sheets Sync</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
-                      Masukkan password konfirmasi untuk membuka pengaturan Web App
-                      URL Google Sheets (<span className="font-mono-tabular">doGet</span>{' '}
-                      / <span className="font-mono-tabular">doPost</span>), tombol
-                      sinkronisasi, serta kode lengkap Google Apps Script.
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 shrink-0">
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Terkunci</span>
-                  </span>
-                </div>
-
-                {gsPassError && (
-                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-                    {gsPassError}
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
-                    <input
-                      type={showGsPass ? 'text' : 'password'}
-                      required
-                      value={gsPassInput}
-                      onChange={(e) => setGsPassInput(e.target.value)}
-                      placeholder="Masukkan password konfirmasi Google Sheets Sync"
-                      className="w-full px-3.5 py-2.5 pr-11 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/60 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowGsPass((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                      aria-label="Tampilkan password Google Sheets Sync"
-                    >
-                      {showGsPass ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Buka Google Sheets Sync</span>
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="space-y-5">
-                <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-sky-200 dark:border-sky-800/50 p-5 md:p-6 space-y-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300 inline-flex items-center gap-1">
-                        <Cloud className="w-3.5 h-3.5" />
-                        <span>Google Apps Script JSON &bull; Sinkronisasi Langsung</span>
-                      </span>
-                      <h2 className="text-lg font-bold text-slate-900 dark:text-white mt-2">
-                        Integrasi Sumber Data Google Sheets
-                      </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-3xl">
-                        Hubungkan aplikasi langsung ke Google Sheets melalui Web App
-                        URL Google Apps Script (<span className="font-mono-tabular">doGet</span>{' '}
-                        &amp; <span className="font-mono-tabular">doPost</span>). Setiap
-                        perubahan absensi, jurnal, nilai, maupun data master dapat
-                        disinkronkan dua arah antar perangkat.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {sheetsConfig.webAppUrl && sheetsConfig.spreadsheetUrl && (
-                        <a
-                          href={sheetsConfig.spreadsheetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                        >
-                          <span>Buka Spreadsheet</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleLockGoogleSheets}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Kunci Akses</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Status Koneksi */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700">
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        Status Koneksi
-                      </div>
-                      <div className="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">
-                        {sheetsConfig.webAppUrl
-                          ? sheetsConfig.spreadsheetName || 'Terhubung ke Google Sheets'
-                          : 'Belum Terhubung (Mode Lokal)'}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700">
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        Sinkronisasi Terakhir
-                      </div>
-                      <div className="text-sm font-bold font-mono-tabular text-slate-900 dark:text-white mt-1">
-                        {sheetsConfig.lastSyncAt
-                          ? `${new Date(sheetsConfig.lastSyncAt).toLocaleString('id-ID')} (${
-                              sheetsConfig.lastSyncDirection === 'push' ? 'Push' : 'Pull'
-                            })`
-                          : 'Belum pernah'}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700">
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        Mode Sinkronisasi Otomatis
-                      </div>
-                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-1">
-                        Pull saat buka: {gsAutoPull ? 'Aktif' : 'Nonaktif'} &middot; Push
-                        otomatis: {gsAutoPush ? 'Aktif' : 'Nonaktif'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {sheetsConfig.lastSyncError && (
-                    <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-                      <strong>Catatan Sinkronisasi Terakhir:</strong>{' '}
-                      {sheetsConfig.lastSyncError}
-                    </div>
-                  )}
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      onSaveSheetsConfig({
-                        webAppUrl: gsUrl.trim(),
-                        syncKey: gsKey.trim(),
-                        autoPullOnOpen: gsAutoPull,
-                        autoSyncOnChange: gsAutoPush,
-                      });
-                    }}
-                    className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-700"
-                  >
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="md:col-span-2">
-                        <label
-                          htmlFor="admin-gs-url"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                        >
-                          Google Apps Script Web App URL (akhiran /exec)
-                        </label>
-                        <input
-                          id="admin-gs-url"
-                          type="url"
-                          value={gsUrl}
-                          onChange={(e) => setGsUrl(e.target.value)}
-                          placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/60 text-xs font-mono-tabular text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="admin-gs-key"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                        >
-                          Kunci Sinkronisasi / SYNC_SECRET (Opsional)
-                        </label>
-                        <input
-                          id="admin-gs-key"
-                          type="password"
-                          value={gsKey}
-                          onChange={(e) => setGsKey(e.target.value)}
-                          placeholder="Kosongkan jika SYNC_SECRET = ''"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/60 text-xs font-mono-tabular text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-5">
-                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={gsAutoPull}
-                          onChange={(e) => setGsAutoPull(e.target.checked)}
-                          className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                        />
-                        <span>Tarik data otomatis (Auto-Pull) saat aplikasi dibuka</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={gsAutoPush}
-                          onChange={(e) => setGsAutoPush(e.target.checked)}
-                          className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                        />
-                        <span>
-                          Kirim perubahan otomatis (Auto-Push) ke Google Sheets saat data
-                          diubah
-                        </span>
-                      </label>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2.5 pt-1">
-                      <button
-                        type="submit"
-                        disabled={sheetsBusy}
-                        className="px-4 py-2.5 rounded-xl bg-[#1E293B] hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
-                      >
-                        Simpan Pengaturan
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sheetsBusy || !gsUrl.trim()}
-                        onClick={() => onTestSheetsConnection(gsUrl.trim(), gsKey.trim())}
-                        className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 hover:bg-slate-50 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-800 dark:text-white text-xs font-semibold whitespace-nowrap"
-                      >
-                        Uji Koneksi (?action=ping)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sheetsBusy || !gsUrl.trim()}
-                        onClick={() => onPullFromSheets(gsUrl.trim(), gsKey.trim())}
-                        className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${sheetsBusy ? 'animate-spin' : ''}`}
-                        />
-                        <span>Tarik dari Sheets (Pull)</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sheetsBusy || !gsUrl.trim()}
-                        onClick={() => onPushToSheets(gsUrl.trim(), gsKey.trim())}
-                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Kirim ke Sheets (Push)</span>
-                      </button>
-                      {sheetsConfig.webAppUrl && (
-                        <button
-                          type="button"
-                          disabled={sheetsBusy}
-                          onClick={onDisconnectSheets}
-                          className="px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-900/30 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <Unlink className="w-3.5 h-3.5" />
-                          <span>Putuskan Koneksi</span>
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                </div>
-
-                {/* Panduan + Kode Lengkap Google Apps Script */}
-                <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                        Kode Lengkap Google Apps Script (doGet / doPost Endpoint JSON)
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Tempel seluruh skrip di bawah ini ke Google Sheets &rarr;
-                        Ekstensi &rarr; Apps Script, lalu Deploy sebagai Web App.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleCopyGasScript}
-                        className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        {copiedGasCode ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{copiedGasCode ? 'Kode Disalin!' : 'Salin Kode'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDownloadGasScript}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 hover:bg-slate-50 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download .gs</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-                    <li className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-                      <strong className="block text-slate-900 dark:text-white mb-0.5">
-                        1. Buat Google Sheets
-                      </strong>
-                      Buka spreadsheet kosong baru (sheet 11 tabel dibuat otomatis saat
-                      sinkronisasi pertama).
-                    </li>
-                    <li className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-                      <strong className="block text-slate-900 dark:text-white mb-0.5">
-                        2. Buka Apps Script
-                      </strong>
-                      Klik menu <strong>Ekstensi &rarr; Apps Script</strong>, hapus kode
-                      bawaan, lalu tempel kode ini &amp; Simpan.
-                    </li>
-                    <li className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-                      <strong className="block text-slate-900 dark:text-white mb-0.5">
-                        3. Deploy Web App
-                      </strong>
-                      Klik <strong>Deploy &rarr; New deployment &rarr; Web app</strong>. Set{' '}
-                      <em>Execute as: Me</em> &amp; <em>Who has access: Anyone</em>.
-                    </li>
-                    <li className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-                      <strong className="block text-slate-900 dark:text-white mb-0.5">
-                        4. Tempel URL /exec
-                      </strong>
-                      Salin URL Web App (<span className="font-mono-tabular">/exec</span>),
-                      tempel di atas, lalu klik <strong>Kirim ke Sheets</strong> atau{' '}
-                      <strong>Tarik dari Sheets</strong>.
-                    </li>
-                  </ol>
-
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 text-slate-100 overflow-hidden">
-                    <pre className="p-4 text-[11px] leading-relaxed overflow-auto max-h-96 font-mono-tabular">
-                      <code>{GAS_SHEETS_SYNC_SCRIPT}</code>
-                    </pre>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 

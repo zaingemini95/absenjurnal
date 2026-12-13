@@ -25,7 +25,6 @@ import {
 import {
   checkUserSessionOnSheets,
   claimUserSessionOnSheets,
-  clearGoogleSheetsConfig,
   generateSessionToken,
   getDeviceSessionLabel,
   loadGoogleSheetsConfig,
@@ -33,7 +32,6 @@ import {
   pushDatabaseToGoogleSheets,
   releaseUserSessionOnSheets,
   saveGoogleSheetsConfig,
-  testGoogleSheetsConnection,
   validateWebAppUrl,
   verifyAccountPassword,
 } from './services/googleSheetsSync';
@@ -809,66 +807,6 @@ export default function App() {
     }
   };
 
-  const handleSaveSheetsConfig = (
-    cfg: Pick<
-      GoogleSheetsConfig,
-      'webAppUrl' | 'syncKey' | 'autoSyncOnChange' | 'autoPullOnOpen'
-    >
-  ) => {
-    const cleanUrl = cfg.webAppUrl.trim();
-    if (cleanUrl) {
-      const validationErr = validateWebAppUrl(cleanUrl);
-      if (validationErr) {
-        setFlash({ type: 'error', message: validationErr });
-        return;
-      }
-    }
-    updateSheetsConfig((prev) => ({
-      ...prev,
-      webAppUrl: cleanUrl,
-      syncKey: cfg.syncKey.trim(),
-      autoPullOnOpen: cfg.autoPullOnOpen,
-      autoSyncOnChange: cfg.autoSyncOnChange,
-      lastSyncError: null,
-    }));
-    setFlash({
-      type: 'success',
-      message: cleanUrl
-        ? 'Pengaturan koneksi Google Sheets Web App URL berhasil disimpan.'
-        : 'URL dikosongkan. Sinkronisasi Google Sheets dinonaktifkan.',
-    });
-  };
-
-  const handleTestSheetsConnection = async (url: string, key: string) => {
-    const cleanUrl = url.trim();
-    const cleanKey = key.trim();
-    setSheetsBusy(true);
-    try {
-      const meta = await testGoogleSheetsConnection(cleanUrl, cleanKey);
-      updateSheetsConfig((prev) => ({
-        ...prev,
-        webAppUrl: cleanUrl,
-        syncKey: cleanKey,
-        spreadsheetName: meta.spreadsheetName || prev.spreadsheetName,
-        spreadsheetUrl: meta.spreadsheetUrl || prev.spreadsheetUrl,
-        lastSyncError: null,
-      }));
-      const countUsers = meta.counts?.users ?? 0;
-      const countSiswa = meta.counts?.siswa ?? 0;
-      setFlash({
-        type: 'success',
-        message: `Koneksi ke "${meta.spreadsheetName}" berhasil! Terbaca ${countUsers} akun pengguna dan ${countSiswa} siswa di spreadsheet.`,
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Uji koneksi Google Sheets gagal.';
-      updateSheetsConfig((prev) => ({ ...prev, lastSyncError: msg }));
-      setFlash({ type: 'error', message: msg });
-    } finally {
-      setSheetsBusy(false);
-    }
-  };
-
   const handlePullFromSheets = async (
     urlOverride?: string,
     keyOverride?: string
@@ -879,56 +817,6 @@ export default function App() {
     setFlash({
       type: res.ok ? 'success' : 'error',
       message: res.message,
-    });
-  };
-
-  const handlePushToSheets = async (
-    urlOverride?: string,
-    keyOverride?: string
-  ) => {
-    const targetUrl = (urlOverride ?? sheetsConfig.webAppUrl).trim();
-    const targetKey = (keyOverride ?? sheetsConfig.syncKey).trim();
-    const validationErr = validateWebAppUrl(targetUrl);
-    if (validationErr) {
-      setFlash({ type: 'error', message: validationErr });
-      return;
-    }
-    setSheetsBusy(true);
-    try {
-      const meta = await pushDatabaseToGoogleSheets(targetUrl, targetKey, db);
-      updateSheetsConfig((prev) => ({
-        ...prev,
-        webAppUrl: targetUrl,
-        syncKey: targetKey,
-        spreadsheetName: meta.spreadsheetName || prev.spreadsheetName,
-        spreadsheetUrl: meta.spreadsheetUrl || prev.spreadsheetUrl,
-        lastSyncAt: meta.syncedAt,
-        lastSyncDirection: 'push',
-        lastSyncError: null,
-      }));
-      setFlash({
-        type: 'success',
-        message: `Seluruh data aplikasi berhasil dikirim (Push) ke Google Sheets "${meta.spreadsheetName}".`,
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengirim data ke Google Sheets.';
-      updateSheetsConfig((prev) => ({ ...prev, lastSyncError: msg }));
-      setFlash({ type: 'error', message: msg });
-    } finally {
-      setSheetsBusy(false);
-    }
-  };
-
-  const handleDisconnectSheets = () => {
-    const reset = clearGoogleSheetsConfig();
-    setSheetsConfig(reset);
-    setFlash({
-      type: 'success',
-      message:
-        'Koneksi Google Sheets diputuskan. Aplikasi kembali menggunakan penyimpanan lokal.',
     });
   };
 
@@ -2016,13 +1904,6 @@ export default function App() {
                 'Seluruh basis data berhasil dipulihkan dari file backup JSON.',
             });
           }}
-          sheetsConfig={sheetsConfig}
-          sheetsBusy={sheetsBusy}
-          onSaveSheetsConfig={handleSaveSheetsConfig}
-          onTestSheetsConnection={handleTestSheetsConnection}
-          onPullFromSheets={handlePullFromSheets}
-          onPushToSheets={handlePushToSheets}
-          onDisconnectSheets={handleDisconnectSheets}
         />
       )}
     </LayoutShell>
