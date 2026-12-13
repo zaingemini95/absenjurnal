@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sistem Informasi Absensi Guru &amp; Jurnal Mengajar</title>
+    <meta name="description" content="Aplikasi web responsif mobile dan desktop untuk absensi guru berbasis lokasi GPS (Haversine), jurnal mengajar, dan presensi siswa terpadu." />
+    <meta property="og:title" content="Sistem Informasi Absensi Guru &amp; Jurnal Mengajar" />
+    <meta property="og:description" content="Aplikasi web responsif mobile dan desktop untuk absensi guru berbasis lokasi GPS (Haversine), jurnal mengajar, dan presensi siswa terpadu." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+          var savedTheme = localStorage.getItem('color_theme') || 'navy';
+          document.documentElement.setAttribute('data-color-theme', savedTheme);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="app-canvas text-slate-900 dark:text-slate-100 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

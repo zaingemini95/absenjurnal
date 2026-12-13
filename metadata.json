@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Informasi Absensi Guru & Jurnal Mengajar",
+  "description": "Aplikasi web responsif mobile dan desktop untuk absensi guru berbasis lokasi GPS (Haversine), jurnal mengajar, dan presensi siswa terpadu dengan RBAC Administrator & Guru.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
