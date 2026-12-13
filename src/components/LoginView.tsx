@@ -338,7 +338,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         required
                         value={sheetsUrl}
                         onChange={(e) => setSheetsUrl(e.target.value)}
-                        placeholder=https://script.google.com/macros/s/AKfycbwYK-jFnZ53oUOmP-SZ_3oGEMBAS-wuAGOw_spCeJ_rJQ0E3Lw289K5KR8O_lZTTEQP/exec
+                        placeholder="https://script.google.com/macros/.../exec"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-mono-tabular text-slate-900 dark:text-white"
                       />
                     </div>

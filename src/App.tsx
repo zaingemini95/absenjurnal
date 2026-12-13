@@ -149,6 +149,7 @@ export default function App() {
   const isFirstDbEffectRef = useRef(true);
   const skipNextAutoPushRef = useRef(false);
   const didInitialPullRef = useRef(false);
+  const initialPullPromiseRef = useRef<Promise<AppDatabase | null> | null>(null);
 
   const updateSheetsConfig = useCallback(
     (updater: (prev: GoogleSheetsConfig) => GoogleSheetsConfig) => {
@@ -206,10 +207,15 @@ export default function App() {
     if (!targetUrl || !sheetsConfig.autoPullOnOpen) return;
 
     let cancelled = false;
+    let completed = false;
     setSheetsBusy(true);
-    pullDatabaseFromGoogleSheets(targetUrl, sheetsConfig.syncKey)
+    const pullPromise = pullDatabaseFromGoogleSheets(
+      targetUrl,
+      sheetsConfig.syncKey
+    )
       .then(({ db: pulledDb, meta }) => {
-        if (cancelled) return;
+        completed = true;
+        if (cancelled) return null;
         applyPulledDatabase(pulledDb);
         updateSheetsConfig((prev) => ({
           ...prev,
@@ -219,9 +225,11 @@ export default function App() {
           lastSyncDirection: 'pull',
           lastSyncError: null,
         }));
+        return pulledDb;
       })
       .catch((err) => {
-        if (cancelled) return;
+        completed = true;
+        if (cancelled) return null;
         const message =
           err instanceof Error
             ? err.message
@@ -230,13 +238,22 @@ export default function App() {
           ...prev,
           lastSyncError: message,
         }));
+        return null;
       })
       .finally(() => {
+        if (initialPullPromiseRef.current === pullPromise) {
+          initialPullPromiseRef.current = null;
+        }
         if (!cancelled) setSheetsBusy(false);
       });
 
+    initialPullPromiseRef.current = pullPromise;
+
     return () => {
       cancelled = true;
+      if (!completed) {
+        didInitialPullRef.current = false;
+      }
     };
   }, [
     applyPulledDatabase,
@@ -334,7 +351,14 @@ export default function App() {
     identitas: string,
     password: string
   ): Promise<string | null> => {
-    const found = db.users.find(
+    let activeUsers = db.users;
+    if (initialPullPromiseRef.current) {
+      const pulled = await initialPullPromiseRef.current;
+      if (pulled && pulled.users.length > 0) {
+        activeUsers = pulled.users;
+      }
+    }
+    const found = activeUsers.find(
       (u) => u.no_hp === identitas || u.nip === identitas
     );
     if (!found) {

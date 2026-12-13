@@ -20,8 +20,13 @@ import {
 
 const SHEETS_CONFIG_KEY = 'absensi_jurnal_gsheets_config_v1';
 
+export const DEFAULT_SHEETS_WEB_APP_URL = (
+  import.meta.env.VITE_GOOGLE_SHEETS_WEB_APP_URL ||
+  'https://script.google.com/macros/s/AKfycbwYK-jFnZ53oUOmP-SZ_3oGEMBAS-wuAGOw_spCeJ_rJQ0E3Lw289K5KR8O_lZTTEQP/exec'
+).trim();
+
 export const DEFAULT_SHEETS_CONFIG: GoogleSheetsConfig = {
-  webAppUrl: '',
+  webAppUrl: DEFAULT_SHEETS_WEB_APP_URL,
   syncKey: '',
   autoSyncOnChange: true,
   autoPullOnOpen: true,
@@ -32,15 +37,23 @@ export const DEFAULT_SHEETS_CONFIG: GoogleSheetsConfig = {
   spreadsheetUrl: '',
 };
 
+type StoredSheetsConfig = Partial<GoogleSheetsConfig> & {
+  manuallyDisconnected?: boolean;
+};
+
 export function loadGoogleSheetsConfig(): GoogleSheetsConfig {
   try {
     const raw = localStorage.getItem(SHEETS_CONFIG_KEY);
     if (!raw) return { ...DEFAULT_SHEETS_CONFIG };
-    const parsed = JSON.parse(raw) as Partial<GoogleSheetsConfig>;
+    const parsed = JSON.parse(raw) as StoredSheetsConfig;
+    const storedUrl = String(parsed.webAppUrl || '').trim();
+    const resolvedUrl =
+      storedUrl ||
+      (parsed.manuallyDisconnected ? '' : DEFAULT_SHEETS_WEB_APP_URL);
     return {
       ...DEFAULT_SHEETS_CONFIG,
       ...parsed,
-      webAppUrl: String(parsed.webAppUrl || '').trim(),
+      webAppUrl: resolvedUrl,
       syncKey: String(parsed.syncKey || ''),
       autoSyncOnChange: parsed.autoSyncOnChange !== false,
       autoPullOnOpen: parsed.autoPullOnOpen !== false,
@@ -52,15 +65,28 @@ export function loadGoogleSheetsConfig(): GoogleSheetsConfig {
 
 export function saveGoogleSheetsConfig(cfg: GoogleSheetsConfig): void {
   try {
-    localStorage.setItem(SHEETS_CONFIG_KEY, JSON.stringify(cfg));
+    localStorage.setItem(
+      SHEETS_CONFIG_KEY,
+      JSON.stringify({ ...cfg, manuallyDisconnected: false })
+    );
   } catch {
     // ignore storage errors
   }
 }
 
 export function clearGoogleSheetsConfig(): GoogleSheetsConfig {
-  const next = { ...DEFAULT_SHEETS_CONFIG };
-  saveGoogleSheetsConfig(next);
+  const next: GoogleSheetsConfig = {
+    ...DEFAULT_SHEETS_CONFIG,
+    webAppUrl: '',
+  };
+  try {
+    localStorage.setItem(
+      SHEETS_CONFIG_KEY,
+      JSON.stringify({ ...next, manuallyDisconnected: true })
+    );
+  } catch {
+    // ignore storage errors
+  }
   return next;
 }
 
