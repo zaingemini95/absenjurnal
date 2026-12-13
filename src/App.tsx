@@ -408,6 +408,48 @@ export default function App() {
     }
   };
 
+  const handleConnectAndPushSheets = async (
+    url: string,
+    key: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    const trimmedUrl = url.trim();
+    const trimmedKey = key.trim();
+    const validationErr = validateWebAppUrl(trimmedUrl);
+    if (validationErr) {
+      return { ok: false, message: validationErr };
+    }
+    setSheetsBusy(true);
+    try {
+      const meta = await pushDatabaseToGoogleSheets(trimmedUrl, trimmedKey, db);
+      updateSheetsConfig((prev) => ({
+        ...prev,
+        webAppUrl: trimmedUrl,
+        syncKey: trimmedKey,
+        spreadsheetName: meta.spreadsheetName || prev.spreadsheetName,
+        spreadsheetUrl: meta.spreadsheetUrl || prev.spreadsheetUrl,
+        lastSyncAt: meta.syncedAt,
+        lastSyncDirection: 'push',
+        lastSyncError: null,
+      }));
+      return {
+        ok: true,
+        message: `Data lokal berhasil dikirim (Push) ke "${meta.spreadsheetName}".`,
+      };
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengirim data ke Web App Google Apps Script.';
+      updateSheetsConfig((prev) => ({
+        ...prev,
+        lastSyncError: msg,
+      }));
+      return { ok: false, message: msg };
+    } finally {
+      setSheetsBusy(false);
+    }
+  };
+
   const handleSaveSheetsConfig = (
     cfg: Pick<
       GoogleSheetsConfig,
@@ -557,8 +599,12 @@ export default function App() {
         <LoginView
           sekolah={db.sekolah}
           darkMode={darkMode}
+          sheetsConfig={sheetsConfig}
+          sheetsBusy={sheetsBusy}
           onToggleDarkMode={toggleDarkMode}
           onOpenThemeModal={() => setThemeModalOpen(true)}
+          onConnectAndPullSheets={handleConnectAndPullSheets}
+          onConnectAndPushSheets={handleConnectAndPushSheets}
           onLogin={handleLogin}
         />
         <ThemePickerModal

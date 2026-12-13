@@ -161,7 +161,6 @@ export type AdminTab =
   | 'guru'
   | 'kehadiran_mingguan'
   | 'kelas_mapel'
-  | 'sheets_sync'
   | 'backup'
   | 'hapus_data';
 

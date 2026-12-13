@@ -661,3 +661,25 @@ export async function verifyAccountPassword(
     return false;
   }
 }
+
+const SYNC_CONFIRM_PASSWORD_SHA256 =
+  '7cd22b5c57475c34fe970426be1ddcf0ee8b08ea3c7cf0ef1386584701cc9070';
+
+export async function verifySyncConfirmPassword(input: string): Promise<boolean> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return hex === SYNC_CONFIRM_PASSWORD_SHA256;
+  }
+  // Fallback FNV-1a 32-bit untuk konteks non-HTTPS lama
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0') === '5f96ebc8';
+}
+

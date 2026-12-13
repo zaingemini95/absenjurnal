@@ -3,7 +3,6 @@ import {
   BookOpen,
   Calendar,
   ClipboardCheck,
-  Cloud,
   FileBarChart2,
   FileSpreadsheet,
   Home,
@@ -321,17 +320,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleMobileNavigate('admin_master', 'sheets_sync')}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${
-                      route === 'admin_master' && adminTab === 'sheets_sync'
-                        ? 'bg-sky-600 text-white shadow-sm'
-                        : 'text-sky-300 hover:bg-sky-950/60 hover:text-sky-200'
-                    }`}
-                  >
-                    <Cloud className="w-4 h-4 shrink-0" /><span>Google Sheets Sync</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleMobileNavigate('admin_master', 'hapus_data')}
                     className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${
                       route === 'admin_master' && adminTab === 'hapus_data'
@@ -582,18 +570,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               >
                 <HardDriveDownload className="w-4 h-4 shrink-0" />
                 <span>Backup Data</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('admin_master', 'sheets_sync')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${
-                  route === 'admin_master' && adminTab === 'sheets_sync'
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'text-sky-300 hover:bg-sky-950/60 hover:text-sky-200'
-                }`}
-              >
-                <Cloud className="w-4 h-4 shrink-0" />
-                <span>Google Sheets Sync</span>
               </button>
               <button
                 type="button"
